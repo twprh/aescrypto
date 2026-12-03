@@ -45,24 +45,13 @@ und gibt die verschlüsselten Daten als Base64-Text aus.
 
 ## Screenshots
 
-Die Textansicht besteht aus drei nebeneinanderliegenden Bereichen:
-Eingabetext links, Schaltfläche „Ver-/Entschlüsseln" in der Mitte und
-Ergebnis rechts. Das Passwortfeld befindet sich oberhalb; die
-Aktionsschaltflächen liegen darunter.
+### Dateiverschlüsselung
 
-Lege die beiden aufgenommenen Programm-Screenshots im Repository unter
-`screenshots/` ab, damit GitHub sie hier anzeigen kann:
+![Screenshot der Dateiverschlüsselung](screenshots/dateiverschluesselung.png)
 
-  Ansicht                Datei
-  ---------------------- -----------------------------------------
-  Dateiverschlüsselung   `screenshots/dateiverschluesselung.png`
-  Textverschlüsselung    `screenshots/textverschluesselung.png`
+### Textverschlüsselung
 
-``` markdown
-![Dateiverschlüsselung](screenshots/dateiverschluesselung.png)
-
-![Textverschlüsselung](screenshots/textverschluesselung.png)
-```
+![Screenshot der Textverschlüsselung](screenshots/textverschluesselung.png)
 
 ## Kryptografische Details
 
