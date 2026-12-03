@@ -28,7 +28,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.12.3"
           cache: "pip"
 
       - name: Install dependencies
@@ -54,6 +54,7 @@ jobs:
             --clean \
             --noconfirm \
             --onefile \
+            --windowed \
             --icon="$PWD/aescrypto.ico" \
             --collect-all tkinterdnd2 \
             --hidden-import=pystray.win32 \
