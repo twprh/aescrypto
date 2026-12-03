@@ -23,8 +23,9 @@ try:
 
     GUI_AVAILABLE = True
 
-except ImportError:
+except ImportError as e:
     GUI_AVAILABLE = False
+    print(f"GUI-Import fehlgeschlagen: {e}", file=sys.stderr)
 
 
 # Tray ist optional. Fehlt pystray, bleibt die normale GUI trotzdem verfügbar.
