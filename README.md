@@ -1,145 +1,324 @@
-<img width="926" height="682" alt="grafik" src="https://github.com/user-attachments/assets/49eaab4a-d9a6-48ed-885d-3a1bd295174c" />
+# AES Crypto Tool
 
-### Dateiaufbau AES Crypto Tool v1.4.0
+**AES Crypto Tool v1.4.5** ist ein Python-basiertes Werkzeug zur
+Verschlüsselung und Entschlüsselung von Dateien, Ordnerinhalten und
+Texten. Es bietet eine grafische Oberfläche (Tkinter) sowie einen
+Kommandozeilenmodus.
 
-Alle Größen in Bytes. > = Big-Endian. Der Magic-String ist die Primärdiskriminante: decryptfile() liest die ersten 9 Bytes und verzweigt danach.
+Die Dateiverschlüsselung verwendet ein chunk-basiertes Format
+(AESCRYPT3). Das ältere AESCRYPT2-Format wird weiterhin zum
+Entschlüsseln unterstützt. Die Textverschlüsselung verwendet AESCRYPT2
+und gibt die verschlüsselten Daten als Base64-Text aus.
 
-Überblick: alle drei Formate
+> **Versionshinweis:** Diese README beschreibt den bereitgestellten
+> Quellcode mit `APP_VERSION = "1.4.5"`.
 
-| Format | Magic | Header-Version | Krypto |
-|---|---|---|---|
-| AESCRYPT2 (legacy) | AESCRYPT2 (9 B) | 3 | AES-256-GCM, ein Tag am Dateiende |
-| AESCRYPT3 v1 (alt) | AESCRYPT3 (9 B) | 1 | AES-256-GCM, chunkweise, feste Scrypt-Parameter |
-| AESCRYPT3 v2 (neu) | AESCRYPT3 (9 B) | 2 | AES-256-GCM, chunkweise, Scrypt-Parameter im Header |
+## Funktionen
 
-AESCRYPT3 v2 — vollständiger Aufbau
+### Dateiverschlüsselung
 
-| # | Feld | Größe | Typ | Beschreibung |
-|---|---|---|---|---|
-| 1 | Magic | 9 | bytes | b"AESCRYPT3" |
-| 2 | Version | 1 | u8 | 2 — FORMATVERSIONV3KDF |
-| 3 | Salt | 16 | bytes | secrets.tokenbytes(16), pro Datei zufällig |
-| 4 | Base-Nonce | 12 | bytes | secrets.tokenbytes(12), pro Datei zufällig |
-| 5 | Chunk-Größe | 4 | u32 >I | CHUNKSIZE = 1 048 576 |
-| 6 | Dateigröße | 8 | u64 >Q | Klartext-Nutzdatengröße (ohne Metadaten) |
-| 7 | Chunk-Anzahl | 8 | u64 >Q | Anzahl der Nutzdaten-Chunks (ohne Metadaten-Chunk) |
-| 8 | Scrypt N | 4 | u32 >I | SCRYPTN = 65536 (2¹⁶) |
-| 9 | Scrypt r | 4 | u32 >I | SCRYPTR = 8 |
-| 10 | Scrypt p | 4 | u32 >I | SCRYPTP = 1 |
-| | Header gesamt | 70 | | Bytes 1–10 bilden zusammen den AAD für jeden Chunk |
+-   Einzelne Dateien oder ganze Ordner zur Verarbeitung hinzufügen.
+-   Dateien per Drag & Drop hinzufügen, sofern `tkinterdnd2` installiert
+    ist.
+-   Automatische Auswahl des Vorgangs anhand der Dateiendung:
+    -   Dateien ohne `.enc` werden verschlüsselt.
+    -   Dateien mit `.enc` werden entschlüsselt.
+-   Fortschrittsanzeige mit aktueller Datei und Prozentangabe.
+-   Laufende Verarbeitung kann angehalten werden.
+-   Optionales Löschen der Quelldatei nach erfolgreicher Verarbeitung.
+-   Optionale Tarnung des Dateinamens durch einen zufälligen Namen mit
+    `.enc`-Endung.
+-   Bereits vorhandene Zieldateien werden nicht überschrieben;
+    stattdessen wird ein freier Konfliktname verwendet.
 
-Chunk-Records (ab Byte 70)
+### Textverschlüsselung
 
-| # | Feld | Größe | Typ | Beschreibung |
-|---|---|---|---|---|
-| 1 | Chunk-Index | 8 | u64 >Q | 0 = Metadaten, 1..N = Nutzdaten in Reihenfolge |
-| 2 | Klartext-Länge | 4 | u32 >I | Länge des Chunks vor Verschlüsselung |
-| 3 | Ciphertext-Länge | 4 | u32 >I | muss == Klartext-Länge sein; sonst Abbruch vor read() |
-| 4 | Ciphertext | variabel | bytes | Länge = Feld 3 |
-| 5 | GCM-Tag | 16 | bytes | Authentifizierung des Chunks |
-| | Record-Header gesamt | 16 | | Felder 1–3; vor fin.read() validiert |
+-   Klartext eingeben und verschlüsseln.
+-   Base64-kodierten AESCRYPT2-Text einfügen und entschlüsseln.
+-   Die Anwendung erkennt anhand des dekodierten Formats automatisch, ob
+    der eingegebene Text verschlüsselt ist.
+-   Ergebnis in die Zwischenablage kopieren.
+-   Beim Kopieren wird die Zwischenablage nach 60 Sekunden geleert,
+    sofern ihr Inhalt bis dahin nicht verändert wurde.
+-   Eingabe, Ausgabe und Passwort können über „Felder leeren"
+    zurückgesetzt werden.
 
-Metadaten-Chunk (Index 0, immer der erste)
+## Screenshots
 
-| # | Feld | Größe | Typ | Beschreibung |
-|---|---|---|---|---|
-| 1 | Namenslänge | 4 | u32 >I | Länge des UTF-8-Namens |
-| 2 | Dateiname | variabel | UTF-8 | Originalname, 1 ≤ len ≤ 1024 |
-| | Klartext gesamt | = Namenslänge + 4 | | Max 1028 B (== NAMELENSIZE + MAXNAMELEN) |
+Die Textansicht besteht aus drei nebeneinanderliegenden Bereichen:
+Eingabetext links, Schaltfläche „Ver-/Entschlüsseln" in der Mitte und
+Ergebnis rechts. Das Passwortfeld befindet sich oberhalb; die
+Aktionsschaltflächen liegen darunter.
 
-Nutzdaten-Chunks (Index 1…N)
+Lege die beiden aufgenommenen Programm-Screenshots im Repository unter
+`screenshots/` ab, damit GitHub sie hier anzeigen kann:
 
-| Eigenschaft | Wert |
-|---|---|
-| Chunk-Größe | CHUNKSIZE = 1 MiB, außer der letzte |
-| Letzter Chunk | filesize − (N−1)·CHUNKSIZE, ggf. kleiner |
-| Bei filesize == 0 | keine Nutzdaten-Chunks, chunkcount == 0 |
-| Chunk-Anzahl (Nutzdaten) | ceil(filesize / CHUNKSIZE) |
+  Ansicht                Datei
+  ---------------------- -----------------------------------------
+  Dateiverschlüsselung   `screenshots/dateiverschluesselung.png`
+  Textverschlüsselung    `screenshots/textverschluesselung.png`
 
-AAD-Konstruktion pro Chunk
+``` markdown
+![Dateiverschlüsselung](screenshots/dateiverschluesselung.png)
 
-| Bestandteil | Größe | Quelle |
-|---|---|---|
-| Header (Felder 1–10) | 70 | byteidentisch wie geschrieben |
-| Chunk-Index | 8 | >Q |
-| Klartext-Länge | 4 | >I |
-| AAD gesamt | 82 | alles in authenticateadditionaldata() |
+![Textverschlüsselung](screenshots/textverschluesselung.png)
+```
 
-Der AAD bindet Header und KDF-Parameter und Index und Länge. Eine Manipulation an Feldern 5–10 oder eine Chunk-Vertauschung bricht den GCM-Tag.
+## Kryptografische Details
 
-Nonce-Ableitung pro Chunk
+### Verwendete Verfahren
 
-| Bestandteil | Größe | Quelle |
-|---|---|---|
-| Base-Nonce-Präfix | 8 | erste 8 B aus Header-Feld 4 |
-| Chunk-Index | 4 | >I, chunkindex.tobytes(4, "big") |
-| Nonce gesamt | 12 | basenonce[:8] + index |
+-   **Verschlüsselung:** AES-256-GCM
+-   **Schlüsselableitung:** scrypt
+-   **Salt:** 16 Byte, zufällig erzeugt
+-   **GCM-Nonce:** 12 Byte
+-   **Authentifizierungs-Tag:** 16 Byte
+-   **Textkodierung:** UTF-8; Text-Chiffretext wird Base64-kodiert
+    ausgegeben.
 
-AESCRYPT3 v1 (alt) — Unterschied zu v2
+Der AES-Schlüssel hat eine Länge von 32 Byte. Für neu erzeugte Daten
+gelten standardmäßig folgende scrypt-Parameter:
 
-| Aspekt | v1 | v2 |
-|---|---|---|
-| Header-Version | 1 | 2 |
-| Header-Größe | 58 B | 70 B |
-| Scrypt N/r/p im Header | nein | ja (Felder 8–10) |
-| KDF-Parameter beim Lesen | feste SCRYPTN/R/P-Konstanten | aus Header, gegen MAX* validiert |
-| AAD-Größe | 58 (Header) + 12 = 70 | 70 (Header) + 12 = 82 |
-| Rest (Chunks, Metadaten) | identisch | identisch |
+  Parameter          Standardwert
+  ---------------- --------------
+  `N`                      `2^16`
+  `r`                         `8`
+  `p`                         `1`
+  Schlüsselgröße          32 Byte
 
-Der Decoder liest die 12 KDF-Bytes nur bei Version 2 — bei v1 wird der Header nach Feld 7 beendet und bleibt bei 58 Bytes. Das ist der Kompatibilitätspunkt.
+Die Implementierung prüft scrypt-Parameter aus Dateiköpfen gegen
+definierte Ressourcen-Obergrenzen, um übermäßig hohe Parameterwerte
+abzuweisen.
 
-AESCRYPT2 (Legacy) — klassischer Aufbau
+### AESCRYPT3 -- Dateiformat
 
-| # | Feld | Größe | Typ | Beschreibung |
-|---|---|---|---|---|
-| 1 | Magic | 9 | bytes | b"AESCRYPT2" |
-| 2 | Version | 1 | u8 | 3 — FORMATVERSION |
-| 3 | Salt | 16 | bytes | zufällig |
-| 4 | Nonce | 12 | bytes | zufällig, einmalig für die ganze Datei |
-| | Header gesamt | 38 | | Felder 1–4 bilden den AAD |
-| 5 | Ciphertext | variabel | bytes | Gesamte Nutzdaten in einem GCM-Stream |
-| 6 | GCM-Tag | 16 | bytes | am Dateiende; Position = fsize − 16 |
+Neue Dateien werden im chunk-basierten Format **AESCRYPT3** gespeichert.
+Die aktuelle Implementierung schreibt Header-Version 2; sie kann
+außerdem AESCRYPT3-Header-Version 1 lesen.
 
-Kein Chunking: ciphertextsize = fsize − 38 − 16. Der Klartext der Datei beginnt mit dem Metadaten-Präfix [u32 Namenslänge][UTF-8 Name]; die Namenslänge wird erst nach Begin der GCM-Entschlüsselung ausgewertet, aber der Tag wird über die ganze Datei geprüft.
+Der Header enthält:
 
-Textverschlüsselung — Base64-Payload
+  Feld                           Länge
+  -------------------------- ---------
+  Magic (`AESCRYPT3`)           9 Byte
+  Formatversion                 1 Byte
+  Salt                         16 Byte
+  Basis-Nonce                  12 Byte
+  Chunk-Größe                   4 Byte
+  Ursprüngliche Dateigröße      8 Byte
+  Anzahl der Daten-Chunks       8 Byte
+  scrypt `N` (Version 2)        4 Byte
+  scrypt `r` (Version 2)        4 Byte
+  scrypt `p` (Version 2)        4 Byte
 
-| # | Feld | Größe (roh) | Typ | Beschreibung |
-|---|---|---|---|---|
-| 1 | Header | 38 | bytes | identisch zum AESCRYPT2-Header (Felder 1–4 oben) |
-| 2 | Ciphertext | variabel | bytes | UTF-8 des Klartexts, verschlüsselt |
-| 3 | GCM-Tag | 16 | bytes | am Ende des Roh-Payloads |
-| | Roh-Payload | = 38 + len(text) + 16 | | wird als Ganzes Base64-kodiert ausgegeben |
-| | Ausgabe | Base64(string) | ASCII | Standardalphabet mit Padding |
+Mehrbyte-Zahlen werden in Big-Endian-Reihenfolge gespeichert. Bei
+Header-Version 1 fehlen die drei scrypt-Felder; zum Lesen werden die
+festgelegten Standardwerte verwendet. Bei Header-Version 2 sind die
+tatsächlich verwendeten scrypt-Parameter im Header enthalten.
 
-Erkennung beim Ver-/Entschlüsseln: Base64-dekodieren → wenn Ergebnis mit AESCRYPT2 beginnt, wird entschlüsselt, sonst verschlüsselt.
+Auf den Header folgen authentifizierte Records:
 
-Kompatibilitätsmatrix (Format × Operation)
+1.  **Metadaten-Record (Index 0):** enthält die Länge des ursprünglichen
+    Dateinamens als 4-Byte-Big-Endian-Wert, gefolgt vom
+    UTF-8-Dateinamen.
+2.  **Daten-Records (Index 1 bis n):** enthalten die Datei in Chunks.
+    Die Standard-Chunk-Größe beträgt 1 MiB.
 
-| Format | verschlüsseln (schreiben) | entschlüsseln (lesen) |
-|---|---|---|
-| AESCRYPT3 v2 | ja (aktueller Pfad) | ja |
-| AESCRYPT3 v1 | nein (nie erzeugt) | ja (Legacy-Pfad) |
-| AESCRYPT2 | nein (nie erzeugt) | ja (Legacy-Pfad) |
-| Text (AESCRYPT2-Format) | ja | ja |
+Jeder Record besteht aus:
 
-Konstanten-Referenz
+  Feld                              Länge
+  ---------------------------- ----------
+  Chunk-Index                      8 Byte
+  Klartextgröße                    4 Byte
+  Chiffretextgröße                 4 Byte
+  Chiffretext                    variabel
+  GCM-Authentifizierungs-Tag      16 Byte
 
-| Konstante | Wert |
-|---|---|
-| CHUNKSIZE | 1 048 576 (1 MiB) |
-| SALTSIZE | 16 |
-| NONCESIZE | 12 |
-| TAGSIZE | 16 |
-| NAMELENSIZE | 4 |
-| MAXNAMELEN | 1024 |
-| V3RECORDHEADERSIZE | 16 |
-| MAXV3CHUNKSIZE | 67 108 864 (64 MiB) |
-| MAXV3CHUNKCOUNT | 0xFFFFFFFF |
-| SCRYPTN | 2¹⁶ |
-| SCRYPTR | 8 |
-| SCRYPTP | 1 |
-| SCRYPTMAXN | 2¹⁷ |
-| SCRYPTMAXR | 16 |
-| SCRYPTMAXP | 4 |
-| SCRYPTMAXMEMORY_BYTES | 134 217 728 (128 MiB) |
+Die Nonce eines Chunks wird aus den ersten 8 Byte der Basis-Nonce und
+dem 4-Byte-Chunk-Index gebildet. Als Additional Authenticated Data (AAD)
+werden der vollständige Header, der Chunk-Index und die Klartextgröße
+verwendet. Dadurch sind Header- und Record-Metadaten an die
+Authentifizierung gebunden.
+
+Die Implementierung prüft unter anderem Chunk-Reihenfolge, Chunk-Größen,
+erwartete Chunk-Anzahl, Dateigröße und zusätzliche Daten am Dateiende.
+Unvollständige oder manipulierte Daten werden zurückgewiesen.
+
+### AESCRYPT2 -- Legacy-Format und Textformat
+
+AESCRYPT2 bleibt für die Abwärtskompatibilität erhalten.
+
+Der AESCRYPT2-Header besteht aus:
+
+  Feld                      Länge
+  --------------------- ---------
+  Magic (`AESCRYPT2`)      9 Byte
+  Versionsbyte             1 Byte
+  Salt                    16 Byte
+  Nonce                   12 Byte
+
+Bei der Textverschlüsselung wird der UTF-8-Klartext mit AES-256-GCM
+verschlüsselt. Der Header wird als AAD authentifiziert. Gespeichert bzw.
+ausgegeben wird:
+
+`Header || Chiffretext || Authentifizierungs-Tag`
+
+Die gesamte Bytefolge wird Base64-kodiert. Beim Entschlüsseln werden
+Zeilenumbrüche im Base64-Eingabetext ignoriert.
+
+Bei AESCRYPT2-Dateien wird zusätzlich der ursprüngliche Dateiname
+verschlüsselt im Datenbereich gespeichert: 4 Byte Längenangabe (Big
+Endian), danach der UTF-8-Dateiname und anschließend der Dateiinhalt.
+Der Header wird als AAD authentifiziert.
+
+Die Dateientschlüsselung erkennt AESCRYPT3 und AESCRYPT2 anhand des
+Magic-Werts automatisch.
+
+## Sicherheit und Dateiverarbeitung
+
+-   Jede Verschlüsselung erzeugt einen neuen zufälligen Salt und eine
+    neue Nonce.
+-   AES-GCM bietet Vertraulichkeit und
+    Integritäts-/Authentizitätsschutz. Falsche Passwörter oder
+    veränderte Daten führen zu einem Authentifizierungsfehler.
+-   Bei AESCRYPT3 wird die Datei in Chunks verarbeitet, statt die
+    gesamte Datei auf einmal in den Arbeitsspeicher zu laden.
+-   Bei der Entschlüsselung werden Daten zunächst in eine temporäre
+    Datei geschrieben. Die endgültige Ausgabedatei wird erst nach
+    erfolgreicher Authentifizierungsprüfung installiert.
+-   Temporäre Ausgabedateien werden bei Fehlern entfernt.
+-   Die Installation der Ausgabedatei erfolgt ohne Überschreiben einer
+    bereits vorhandenen Datei.
+-   Symlinks werden bei der Dateisammlung übersprungen; Eingabedateien
+    werden mit zusätzlichen Prüfungen geöffnet.
+-   Vor der Dateiverschlüsselung wird eine Momentaufnahme erstellt.
+    Änderungen an der Quelldatei während der Verarbeitung werden erkannt
+    und führen zum Verwerfen der Ausgabe.
+-   Das optionale Löschen des Originals prüft vor dem Löschen, ob die
+    Quelldatei seit Beginn der Verarbeitung verändert oder ersetzt
+    wurde.
+
+**Wichtig:** Das Passwort ist entscheidend. Es wird nicht in der
+verschlüsselten Datei gespeichert. Ohne das korrekte Passwort können die
+Daten nicht entschlüsselt werden. Verwende ein langes, einzigartiges
+Passwort und bewahre es sicher auf.
+
+## Installation
+
+### Voraussetzungen
+
+-   Python 3
+-   `cryptography`
+-   `Pillow`
+-   Tkinter (bei vielen Python-Installationen enthalten)
+-   Optional: `tkinterdnd2` für Drag & Drop
+-   Optional: `pystray` für das Tray-Symbol (wird im Quellcode unter
+    Windows unterstützt)
+
+Installiere die Python-Abhängigkeiten:
+
+``` bash
+python -m pip install cryptography Pillow
+```
+
+Optionale Pakete:
+
+``` bash
+python -m pip install tkinterdnd2 pystray
+```
+
+Unter Linux muss Tkinter gegebenenfalls zusätzlich über den Paketmanager
+der Distribution installiert werden.
+
+## Start
+
+### Grafische Oberfläche
+
+``` bash
+python main.py
+```
+
+Die Anwendung öffnet das Fenster mit den Tabs **Dateien / Ordner** und
+**Text Verschlüsselung**.
+
+### Kommandozeile
+
+Wird `main.py` mit Argumenten gestartet, wird der CLI-Modus verwendet.
+Das Passwort wird interaktiv abgefragt oder -- bei nicht-interaktiver
+Eingabe -- über stdin gelesen.
+
+Hilfe anzeigen:
+
+``` bash
+python main.py --help
+```
+
+Version anzeigen:
+
+``` bash
+python main.py --version
+```
+
+Datei oder Ordner verarbeiten:
+
+``` bash
+python main.py /pfad/zur/datei.pdf
+python main.py /pfad/zum/ordner
+```
+
+Text verschlüsseln:
+
+``` bash
+python main.py --text "Vertraulicher Text"
+```
+
+Text entschlüsseln:
+
+``` bash
+python main.py --text "BASE64_CHIFFRETEXT" --decrypt
+```
+
+Optionale Parameter:
+
+  -----------------------------------------------------------------------
+  Parameter                           Bedeutung
+  ----------------------------------- -----------------------------------
+  `-t`, `--text`                      Text zur Ver- oder Entschlüsselung
+
+  `-d`, `--decrypt`                   Text entschlüsseln
+
+  `--delete`                          Quelldatei nach erfolgreicher
+                                      Verarbeitung löschen
+
+  `--enc-name`                        Zufälligen Dateinamen für
+                                      verschlüsselte Dateien verwenden
+
+  `--version`                         Programmversion anzeigen
+  -----------------------------------------------------------------------
+
+Bei Dateioperationen wird anhand der Endung `.enc` automatisch zwischen
+Ver- und Entschlüsselung unterschieden. `--decrypt` ist laut
+CLI-Implementierung für den Textmodus vorgesehen.
+
+## Projektstruktur
+
+Die bereitgestellte Implementierung ist in `main.py` enthalten. Sie
+umfasst:
+
+-   kryptografische Hilfsfunktionen und Schlüsselableitung,
+-   AESCRYPT2-Textverschlüsselung,
+-   AESCRYPT2-Legacy-Entschlüsselung,
+-   AESCRYPT3-Dateiverschlüsselung und -entschlüsselung,
+-   GUI mit Tkinter,
+-   CLI-Einstiegspunkt.
+
+## Hinweise
+
+-   Die README bezieht sich auf den bereitgestellten Quellcode `main.py`
+    mit Version 1.4.5.
+-   AESCRYPT2 wird weiterhin gelesen; neu verschlüsselte Dateien
+    verwenden AESCRYPT3.
+-   Die README beschreibt die implementierten Funktionen und das
+    Dateiformat. Sie ist keine unabhängige Sicherheitszertifizierung
+    oder Prüfung des Programms.
+-   Vor dem Einsatz mit wichtigen Daten sollten Backups vorhanden sein.
