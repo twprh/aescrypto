@@ -82,7 +82,7 @@ MAX_NAME_LEN = 1024
 V3_CHUNK_SIZE_SIZE = 4
 V3_FILE_SIZE_SIZE = 8
 V3_CHUNK_COUNT_SIZE = 8
-V3_KDF_PARAM_SIZE = 4          # je Feld in v2: N, r, p als >I
+V3_KDF_PARAM_SIZE = 4
 V3_RECORD_HEADER_SIZE = 8 + 4 + 4
 MAX_V3_CHUNK_SIZE = 64 * 1024 * 1024
 MAX_V3_CHUNK_COUNT = 0xFFFFFFFF
@@ -585,6 +585,8 @@ def encrypt_text(text: str, password: str) -> str:
 
 def decrypt_text(encoded_payload: str, password: str) -> str:
     try:
+        # CR und LF im Base64-Text ignorieren.
+        encoded_payload = encoded_payload.replace("\r", "").replace("\n", "")
         payload = base64.b64decode(encoded_payload.encode("utf-8"), validate=True)
     except Exception:
         raise ValueError("Ungültiges Base64-Format.")
@@ -662,7 +664,7 @@ def _open_regular_input(path):
         FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
         FILE_ATTRIBUTE_DIRECTORY = 0x00000010
         FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
-        FILE_ATTRIBUTE_TAG_INFO_CLASS = 9  # FileAttributeTagInfo
+        FILE_ATTRIBUTE_TAG_INFO_CLASS = 9
 
         class FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
             _fields_ = [("FileAttributes", wintypes.DWORD),
@@ -723,9 +725,6 @@ def _open_regular_input(path):
     if nofollow is not None:
         flags |= nofollow
     else:
-        # Auf den unterstützten POSIX-Zielsystemen ist O_NOFOLLOW üblich.
-        # Fehlt es, wird vor und nach dem Öffnen geprüft; die Prüfung kann
-        # den atomaren Schutz von O_NOFOLLOW dann allerdings nicht ersetzen.
         if stat.S_ISLNK(os.lstat(path).st_mode):
             raise ValueError("Symbolische Links werden aus Sicherheitsgründen nicht verarbeitet.")
 
@@ -776,16 +775,11 @@ def encrypt_file(input_path, output_path, password, progress_cb=None):
     out_dir = os.path.dirname(output_path) or "."
     os.makedirs(out_dir, exist_ok=True)
 
-    # TemporaryFile wird unter POSIX nach Möglichkeit sofort entkoppelt und
-    # unter Windows beim Schließen entfernt. Bei Prozessabbruch bleibt dadurch
-    # kein benannter Klartext-Snapshot im Zielordner zurück.
     snapshot = tempfile.TemporaryFile(mode="w+b", dir=out_dir)
     tmp_fd = None
     tmp_path = None
 
     try:
-        # Änderungen der Quelle während des Kopierens werden durch den
-        # anschließenden Hashvergleich erkannt.
         snapshot_digest = _copy_source_snapshot(input_path, snapshot)
         snapshot.seek(0, os.SEEK_END)
         file_size = snapshot.tell()
@@ -804,8 +798,6 @@ def encrypt_file(input_path, output_path, password, progress_cb=None):
         base_nonce = secrets.token_bytes(NONCE_SIZE)
         aes_key = derive_key(password, salt)
 
-        # Den ursprünglichen Namen in den verschlüsselten Metadaten behalten,
-        # obwohl die Nutzdaten aus der temporären Momentaufnahme gelesen werden.
         orig_name = os.path.basename(input_path).encode("utf-8")
         if len(orig_name) == 0 or len(orig_name) > MAX_NAME_LEN:
             raise ValueError("Dateiname zu lang oder leer.")
@@ -842,9 +834,6 @@ def encrypt_file(input_path, output_path, password, progress_cb=None):
             fout.flush()
             os.fsync(fout.fileno())
 
-        # Prüft auch Änderungen, die während der eigentlichen Verschlüsselung
-        # an der Originalquelle vorgenommen wurden. Vor erfolgreicher Prüfung
-        # wird die Ausgabedatei nicht unter ihrem endgültigen Namen veröffentlicht.
         if _sha256_file(input_path) != snapshot_digest:
             raise ValueError(
                 "Quelldatei wurde während der Verschlüsselung verändert; "
@@ -868,6 +857,7 @@ def encrypt_file(input_path, output_path, password, progress_cb=None):
         raise
     finally:
         snapshot.close()
+
 
 def decrypt_file_v3(input_path, output_path, password, progress_cb=None):
     input_path = os.path.abspath(input_path)
@@ -1042,9 +1032,6 @@ def decrypt_file_v2(input_path, output_path, password, progress_cb=None):
             decryptor = cipher.decryptor()
             decryptor.authenticate_additional_data(header)
 
-            # Nur der kurze Dateinamen-Präfix bleibt im RAM. Die Nutzdaten
-            # gehen in die temporäre Datei; diese wird vor GCM-finalize nie
-            # als gültige Ausgabe sichtbar gemacht.
             prefix = bytearray()
             name_end = None
             processed = 0
@@ -1095,8 +1082,6 @@ def decrypt_file_v2(input_path, output_path, password, progress_cb=None):
                         if should_stop is False:
                             raise InterruptedError("Verarbeitung vom Benutzer gestoppt.")
 
-                # finalize() prüft den GCM-Tag. Bis dieser Aufruf erfolgreich
-                # war, bleibt die temporäre Datei unveröffentlicht.
                 try:
                     consume_plaintext(decryptor.finalize())
                 except InvalidTag:
@@ -1205,9 +1190,6 @@ def get_original_filename(enc_path, password):
             decryptor.authenticate_additional_data(header)
             fin.seek(len(header))
 
-            # Nur die für den Dateinamen nötigen Bytes werden behalten.
-            # Die gesamte Datei wird trotzdem verarbeitet, damit GCM den
-            # Authentifizierungs-Tag zuverlässig prüfen kann.
             prefix = bytearray()
             expected_prefix_size = NAME_LEN_SIZE
 
@@ -1341,9 +1323,6 @@ def make_encrypt_output_path(fpath, encrypt_filename=False):
 def make_decrypt_output_path(fpath, password):
     fpath = os.path.abspath(fpath)
     orig_name = get_original_filename(fpath, password)
-    # Beide üblichen Pfadtrenner unabhängig vom aktuellen Betriebssystem
-    # behandeln, damit fremde/alte Dateien keinen Pfad aus dem Metadatum
-    # in das Ausgabeverzeichnis einschleusen können.
     orig_name = orig_name.replace("\\", "/")
     orig_name = os.path.basename(orig_name)
     if not orig_name or orig_name in (".", "..") or "\x00" in orig_name:
@@ -1366,8 +1345,6 @@ def make_decrypt_output_path(fpath, password):
 def process_single(fpath, password, delete_original, encrypt_filename=False, progress_cb=None):
     mode = "decrypt" if fpath.lower().endswith(".enc") else "encrypt"
     try:
-        # Identität vor jeder Verarbeitung erfassen, damit beim optionalen
-        # Löschen kein inzwischen ausgetauschter Pfadeintrag entfernt wird.
         source_identity = _file_identity(fpath) if delete_original else None
 
         if mode == "encrypt":
@@ -1387,13 +1364,8 @@ def process_single(fpath, password, delete_original, encrypt_filename=False, pro
     except InterruptedError:
         return False, f"{os.path.basename(fpath)}: Verarbeitung gestoppt."
     except InvalidTag:
-        # Authentifizierung fehlgeschlagen: falsches Passwort oder beschädigte Datei.
-        # Als reguläres Ergebnis zurückgeben, damit der GUI-Worker abschließen kann.
         return False, f"{os.path.basename(fpath)}: Falsches Passwort oder beschädigte Datei."
     except Exception as exc:
-        # Auch unerwartete Datei-/Krypto-Fehler dürfen den Worker nicht vorzeitig
-        # beenden, sonst wird _processing_finished() nicht aufgerufen und die GUI
-        # bleibt im Zustand „Wird vorbereitet" bzw. der Button bleibt gesperrt.
         detail = str(exc).strip() or exc.__class__.__name__
         return False, f"{os.path.basename(fpath)}: {detail}"
 
@@ -1425,36 +1397,15 @@ def create_shield_icon(size=64):
     m = size * 0.1
 
     shield = [
-        (
-            m,
-            m * 1.2,
-        ),
-        (
-            size - m,
-            m * 1.2,
-        ),
-        (
-            size - m * 0.7,
-            size * 0.38,
-        ),
-        (
-            size / 2,
-            size - m * 1.4,
-        ),
-        (
-            m * 0.7,
-            size * 0.38,
-        ),
+        (m, m * 1.2),
+        (size - m, m * 1.2),
+        (size - m * 0.7, size * 0.38),
+        (size / 2, size - m * 1.4),
+        (m * 0.7, size * 0.38),
     ]
 
     d.polygon(
-        [
-            (
-                i(x),
-                i(y),
-            )
-            for x, y in shield
-        ],
+        [(i(x), i(y)) for x, y in shield],
         fill="#0B132B",
         outline="#1C2541",
         width=max(1, i(size * 0.025)),
@@ -1463,36 +1414,15 @@ def create_shield_icon(size=64):
     im = m * 1.5
 
     inner = [
-        (
-            m + im * 0.8,
-            m * 1.2 + im * 0.8,
-        ),
-        (
-            size - m - im * 0.8,
-            m * 1.2 + im * 0.8,
-        ),
-        (
-            size - m * 0.7 - im * 0.5,
-            size * 0.38 + im * 0.4,
-        ),
-        (
-            size / 2,
-            size - m * 1.4 - im * 1.1,
-        ),
-        (
-            m * 0.7 + im * 0.5,
-            size * 0.38 + im * 0.4,
-        ),
+        (m + im * 0.8, m * 1.2 + im * 0.8),
+        (size - m - im * 0.8, m * 1.2 + im * 0.8),
+        (size - m * 0.7 - im * 0.5, size * 0.38 + im * 0.4),
+        (size / 2, size - m * 1.4 - im * 1.1),
+        (m * 0.7 + im * 0.5, size * 0.38 + im * 0.4),
     ]
 
     d.polygon(
-        [
-            (
-                i(x),
-                i(y),
-            )
-            for x, y in inner
-        ],
+        [(i(x), i(y)) for x, y in inner],
         fill="#3A506B",
     )
 
@@ -1503,12 +1433,7 @@ def create_shield_icon(size=64):
     ly = size * 0.44
 
     d.rectangle(
-        [
-            i(lx),
-            i(ly),
-            i(lx + lw),
-            i(ly + lh),
-        ],
+        [i(lx), i(ly), i(lx + lw), i(ly + lh)],
         fill="#E0E0E0",
     )
 
@@ -1524,10 +1449,7 @@ def create_shield_icon(size=64):
         start=180,
         end=0,
         fill="#E0E0E0",
-        width=max(
-            1,
-            i(size * 0.06),
-        ),
+        width=max(1, i(size * 0.06)),
     )
 
     kh = size * 0.02
@@ -1543,28 +1465,13 @@ def create_shield_icon(size=64):
     )
 
     keyhole = [
-        (
-            size / 2 - kh * 0.9,
-            ly + lh * 0.5,
-        ),
-        (
-            size / 2 + kh * 0.9,
-            ly + lh * 0.5,
-        ),
-        (
-            size / 2,
-            ly + lh * 0.8,
-        ),
+        (size / 2 - kh * 0.9, ly + lh * 0.5),
+        (size / 2 + kh * 0.9, ly + lh * 0.5),
+        (size / 2, ly + lh * 0.8),
     ]
 
     d.polygon(
-        [
-            (
-                i(x),
-                i(y),
-            )
-            for x, y in keyhole
-        ],
+        [(i(x), i(y)) for x, y in keyhole],
         fill="#0B132B",
     )
 
@@ -1583,16 +1490,13 @@ if GUI_AVAILABLE:
             self.root = root
             self.root.title(f"AES Crypto Tool v{APP_VERSION}")
             self.root.geometry("700x580")
-            # GUI-Fenster unter Windows und Linux dauerhaft im Vordergrund halten.
             self.root.attributes("-topmost", True)
 
-            # Tray-Status
             self.tray_icon = None
             self.tray_thread = None
             self.exiting = False
             self.worker_thread = None
 
-            # Fenster-Icon
             try:
                 if sys.platform.startswith("win"):
                     icon_path = os.path.join(
@@ -1610,29 +1514,22 @@ if GUI_AVAILABLE:
             except Exception:
                 self.window_icon = None
 
-            # Schließen-Button:
-            # Unter Linux wird die Anwendung normal beendet.
-            # Auf anderen Systemen bleibt das bisherige Tray-Verhalten erhalten.
             if sys.platform.startswith("linux"):
                 self.root.protocol("WM_DELETE_WINDOW", self.exit_application)
             else:
                 self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
 
-            # Notebook (Tabs) erstellen
             self.notebook = ttk.Notebook(self.root)
             self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
 
-            # Reiter 1: Datei-Verschlüsselung mit Drag-and-Drop
             self.tab_files = ttk.Frame(self.notebook)
             self.notebook.add(self.tab_files, text="Dateien / Ordner")
             self.setup_files_tab()
 
-            # Reiter 2: Text-Verschlüsselung
             self.tab_text = ttk.Frame(self.notebook)
             self.notebook.add(self.tab_text, text="Text Verschlüsselung")
             self.setup_text_tab()
 
-            # Tray nur starten, wenn pystray verfügbar ist.
             if PYSTRAY_AVAILABLE:
                 self.start_tray()
 
@@ -1641,7 +1538,6 @@ if GUI_AVAILABLE:
         # ====================================================
 
         def start_tray(self):
-            # Unter Linux niemals einen Tray starten.
             if not GUI_AVAILABLE or not PYSTRAY_AVAILABLE:
                 return
 
@@ -1659,14 +1555,8 @@ if GUI_AVAILABLE:
                         default=True,
                     ),
                     pystray.Menu.SEPARATOR,
-                    item(
-                        "Anzeigen",
-                        self.tray_show,
-                    ),
-                    item(
-                        "Beenden",
-                        self.tray_exit,
-                    ),
+                    item("Anzeigen", self.tray_show),
+                    item("Beenden", self.tray_exit),
                 )
 
                 self.tray_icon = pystray.Icon(
@@ -1713,14 +1603,12 @@ if GUI_AVAILABLE:
             try:
                 self.root.deiconify()
                 self.root.lift()
-                # Den Vordergrund-Status auch nach dem Wiederherstellen beibehalten.
                 self.root.attributes("-topmost", True)
                 self.root.focus_force()
             except Exception:
                 pass
 
         def hide_to_tray(self):
-            # Unter Linux gibt es kein Tray.
             if sys.platform.startswith("linux"):
                 self.exit_application()
                 return
@@ -1745,8 +1633,6 @@ if GUI_AVAILABLE:
 
             self.exiting = True
             if getattr(self, "processing", False):
-                # Verarbeitung sauber abbrechen und auf das Ende des Workers
-                # warten. Ein laufender Schreibvorgang wird nicht hart beendet.
                 self.stop_event.set()
                 try:
                     self.progress_status_var.set("Beenden – Verarbeitung wird sicher gestoppt ...")
@@ -1765,9 +1651,6 @@ if GUI_AVAILABLE:
             self._destroy_application()
 
         def _destroy_application(self):
-            # Passwörter bleiben während der laufenden Sitzung in den
-            # Eingabefeldern erhalten, werden beim tatsächlichen Beenden aber
-            # aus den Widgets entfernt. Es findet keine Speicherung auf Platte statt.
             for entry_name in ("file_pwd_entry", "text_pwd_entry"):
                 try:
                     entry = getattr(self, entry_name, None)
@@ -1802,10 +1685,6 @@ if GUI_AVAILABLE:
             ttk.Button(btn_frame, text="Liste leeren", command=self.clear_list).pack(side="left", padx=5)
             ttk.Button(btn_frame, text="Ausgewählte entfernen", command=self.remove_selected_files).pack(side="left", padx=5)
 
-            # Listbox für Dateipfade
-            # Kompakt halten, damit Einstellungen, Fortschritt und
-            # der Button "Verarbeitung starten" bei der normalen Fenstergröße
-            # immer sichtbar bleiben. Die Liste selbst bleibt scrollbar.
             list_frame = ttk.Frame(self.tab_files, padding=(10, 4), height=190)
             list_frame.pack(fill="x", expand=False)
             list_frame.pack_propagate(False)
@@ -1824,7 +1703,6 @@ if GUI_AVAILABLE:
             scrollbar.pack(side="right", fill="y")
             self.file_listbox.config(yscrollcommand=scrollbar.set)
 
-            # Drag & Drop Bindung aktivieren, falls verfügbar
             if DND_AVAILABLE:
                 try:
                     self.file_listbox.drop_target_register(DND_FILES)
@@ -1832,7 +1710,6 @@ if GUI_AVAILABLE:
                 except Exception:
                     pass
 
-            # Passwort & Optionen
             opt_frame = ttk.LabelFrame(self.tab_files, text="Einstellungen", padding=10)
             opt_frame.pack(fill="x", padx=10, pady=5)
 
@@ -1840,7 +1717,6 @@ if GUI_AVAILABLE:
             self.file_pwd_entry = ttk.Entry(opt_frame, show="*", width=20)
             self.file_pwd_entry.pack(side="left", padx=5)
 
-            # Passwort anzeigen Checkbutton (Dateien-Tab)
             self.file_show_pwd_var = tk.BooleanVar(value=False)
             ttk.Checkbutton(
                 opt_frame,
@@ -1855,8 +1731,6 @@ if GUI_AVAILABLE:
             self.enc_name_var = tk.BooleanVar(value=False)
             ttk.Checkbutton(opt_frame, text="Dateinamen tarnen", variable=self.enc_name_var).pack(side="left", padx=10)
 
-            # Start-Button bewusst VOR der Fortschrittsanzeige platzieren,
-            # damit er bei der normalen Fenstergröße immer vollständig sichtbar bleibt.
             self.processing_button = ttk.Button(
                 self.tab_files,
                 text="Verarbeitung starten",
@@ -1864,7 +1738,6 @@ if GUI_AVAILABLE:
             )
             self.processing_button.pack(pady=(2, 6))
 
-            # Fortschrittsanzeige
             progress_frame = ttk.LabelFrame(
                 self.tab_files,
                 text="Fortschritt",
@@ -1947,7 +1820,6 @@ if GUI_AVAILABLE:
             return "break"
 
         def start_processing(self):
-            # Derselbe Button dient während eines laufenden Jobs zum Stoppen.
             if self.processing:
                 self.stop_processing()
                 return
@@ -2019,10 +1891,6 @@ if GUI_AVAILABLE:
                 else:
                     error_msgs.append(msg)
 
-                # Einen fehlgeschlagenen Einzelvorgang nicht als 100 %
-                # darstellen. Bei Erfolg ist der Vorgang bereits durch
-                # den letzten Fortschritts-Callback bei 100 % angekommen;
-                # bei kleinen/0-Byte-Dateien wird hier 100 % gesetzt.
                 if self.stop_event.is_set():
                     break
 
@@ -2072,9 +1940,6 @@ if GUI_AVAILABLE:
 
         def _processing_finished(self, success_count, error_msgs, cancelled=False):
             self.processing = False
-            # Das Datei-Passwort bleibt absichtlich während der gesamten
-            # Programmsitzung im Eingabefeld, damit mehrere Jobs ohne erneute
-            # Eingabe verarbeitet werden können. Gelöscht wird es erst beim Beenden.
             self.progress_bar["value"] = 0
             self.progress_percent_var.set("0 %")
             self.progress_status_var.set("Bereit")
@@ -2117,7 +1982,6 @@ if GUI_AVAILABLE:
             self.text_pwd_entry = ttk.Entry(pwd_frame, show="*", width=25)
             self.text_pwd_entry.pack(side="left", padx=5, fill="x", expand=True)
 
-            # Passwort anzeigen Checkbutton (Text-Tab)
             self.text_show_pwd_var = tk.BooleanVar(value=False)
             ttk.Checkbutton(
                 pwd_frame,
@@ -2146,7 +2010,6 @@ if GUI_AVAILABLE:
             self.output_text_area = scrolledtext.ScrolledText(right_pane, height=10, width=30)
             self.output_text_area.pack(fill="both", expand=True, pady=5)
 
-            # Untere Steuerungsleiste (Kopieren & Felder leeren)
             action_frame = ttk.Frame(self.tab_text)
             action_frame.pack(fill="x", padx=10, pady=10)
 
@@ -2174,7 +2037,9 @@ if GUI_AVAILABLE:
             # automatisch entschlüsselt; alles andere wird als Klartext
             # behandelt und verschlüsselt.
             try:
-                payload = base64.b64decode(text.encode("utf-8"), validate=True)
+                # CR und LF auch bei der automatischen Erkennung ignorieren.
+                normalized_text = text.replace("\r", "").replace("\n", "")
+                payload = base64.b64decode(normalized_text.encode("utf-8"), validate=True)
                 is_ciphertext = payload.startswith(MAGIC)
             except Exception:
                 is_ciphertext = False
@@ -2199,8 +2064,6 @@ if GUI_AVAILABLE:
             if result_text:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(result_text)
-                # Nach 60 Sekunden nur dann leeren, wenn der Inhalt seitdem
-                # nicht durch den Benutzer ersetzt wurde (Windows/Linux/Tk).
                 self.root.after(60000, self._clear_clipboard_if_unchanged, result_text)
                 messagebox.showinfo(
                     "Erfolg",
@@ -2215,7 +2078,6 @@ if GUI_AVAILABLE:
                 if self.root.clipboard_get() == copied_text:
                     self.root.clipboard_clear()
             except Exception:
-                # Clipboard nicht verfügbar oder Inhalt bereits ersetzt.
                 pass
 
         def clear_text_fields(self):
